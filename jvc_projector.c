@@ -10,6 +10,7 @@
  * The port is not printed in that guide; 20554 is the usual JVC LAN control port. Each command
  * opens its own connection, so the projector is free again for other controllers afterwards. */
 #include "plugin.h"
+#include "hub_devices.h"
 
 #define ID "jvc-projector"
 #define DEFAULT_PORT 20554
@@ -38,6 +39,23 @@
 #endif
 
 #define RX_MAX 256
+
+/* Power state for the Hub */
+#define MAX_DEVS 4
+#ifndef STATE_POLL_MS
+#define STATE_POLL_MS 10000
+#endif
+#ifndef STATE_GONE_MS
+#define STATE_GONE_MS 30000 /* a projector that does not answer: each try holds up the commands */
+#endif
+#ifndef STATE_FAST_MS
+#define STATE_FAST_MS 2000
+#endif
+#define STATE_FAST_FOR_MS 20000 /* after a power command */
+#define STATE_FAILS 3           /* so many unanswered requests in a row: unknown */
+#ifndef HEARTBEAT_MS
+#define HEARTBEAT_MS 25000
+#endif
 
 /* Remote control codes, as in the guide's table: four characters, sent as the data of "RC" */
 typedef struct {
@@ -303,6 +321,109 @@ static void pending_step(void) {
     s_next = plg_mono_ms() + PENDING_STEP_MS;
 }
 
+/* ---- Power state for the Hub: devices with the setting "Its plugin reports it" ---- */
+
+typedef struct {
+    char id[64], host[64];
+    int port;
+    int known;       /* 1 once the projector answered, or failed often enough to say so */
+    int available;
+    int fails;       /* unanswered requests in a row */
+    const char *power;
+    uint64_t next;   /* when to ask again */
+} state_dev_t;
+
+static inv_t s_inv = {.fd = -1};
+static state_dev_t s_dev[MAX_DEVS], s_found[MAX_DEVS];
+static int s_ndev, s_nfound;
+static int s_dirty, s_told; /* something to report; the last report had a device */
+static uint64_t s_reported, s_fast_until;
+
+/* One device of the Hub's list */
+static void inv_device(const char *dev, const char *cfg) {
+    char v[64];
+    plg_json_str(dev, "plugin", v, sizeof(v));
+    if (!plg_streq(v, ID)) return;
+    plg_json_str(dev, "stateSource", v, sizeof(v));
+    if (!plg_streq(v, "plugin") || s_nfound == MAX_DEVS) return;
+    state_dev_t *d = &s_found[s_nfound];
+    memset(d, 0, sizeof(*d));
+    d->power = "unknown";
+    plg_json_str(dev, "id", d->id, sizeof(d->id));
+    plg_json_str(cfg, "host", d->host, sizeof(d->host));
+    if (!d->host[0]) plg_json_str(cfg, "ip_address", d->host, sizeof(d->host));
+    d->port = (int)plg_json_num(cfg, "port", DEFAULT_PORT, 1, 65535);
+    if (d->id[0] && d->host[0]) s_nfound++;
+}
+
+/* The whole list was read: a device that is still the same keeps its state */
+static void inv_done(void) {
+    int same = 0;
+    for (int i = 0; i < s_nfound; i++) {
+        for (int k = 0; k < s_ndev; k++) {
+            if (!plg_streq(s_found[i].id, s_dev[k].id) || !plg_streq(s_found[i].host, s_dev[k].host) ||
+                s_found[i].port != s_dev[k].port) continue;
+            s_found[i] = s_dev[k];
+            same++;
+            break;
+        }
+    }
+    if (same != s_nfound || s_nfound != s_ndev) {
+        printf("[*] " ID ": reporting the state of %d device(s)\n", s_nfound);
+        s_dirty = 1;
+    }
+    memcpy(s_dev, s_found, sizeof(s_dev));
+    s_ndev = s_nfound;
+}
+
+/* Warming up counts as on, cool-down as off. Any failure is waited out: the projector takes one
+ * connection at a time, so another controller can keep it busy. */
+static void state_ask(state_dev_t *d) {
+    char v = 0, why[128] = "";
+    int ok = query_power(d->host, d->port, &v, why, sizeof(why)) == 0;
+    uint64_t now = plg_mono_ms();
+    d->fails = ok ? 0 : d->fails + 1;
+    d->next = now + (now < s_fast_until ? STATE_FAST_MS : d->fails >= STATE_FAILS ? STATE_GONE_MS : STATE_POLL_MS);
+    if (!ok && d->fails < STATE_FAILS) return;
+    const char *power = !ok ? "unknown" : v == '1' || v == '3' ? "on" : v == '0' || v == '2' ? "off" : "unknown";
+    if (d->known && d->available == ok && plg_streq(d->power, power)) return;
+    d->known = 1;
+    d->available = ok;
+    d->power = power;
+    s_dirty = 1;
+    printf("[*] " ID ": %s is %s%s%s\n", d->host, power, ok ? "" : ": ", why);
+}
+
+/* After a command the state changes soon: ask more often for a while */
+static void state_soon(void) {
+    uint64_t now = plg_mono_ms();
+    s_fast_until = now + STATE_FAST_FOR_MS;
+    for (int i = 0; i < s_ndev; i++) s_dev[i].next = now + STATE_FAST_MS;
+}
+
+/* Every device goes into each report: the Hub takes one left out as unknown */
+static void state_report(int fd) {
+    for (int i = 0; i < s_ndev; i++) {
+        if (!s_dev[i].known) continue;
+        hub_state_t h = {.id = s_dev[i].id, .available = s_dev[i].available, .power = s_dev[i].power, .volume = -1, .muted = -1};
+        hub_state_add(&h);
+    }
+    hub_state_send(fd, ID);
+    s_reported = plg_mono_ms();
+    s_told = s_ndev > 0;
+    s_dirty = 0;
+}
+
+/* One request at most, so that a command never waits for more than that */
+static void state_step(int fd) {
+    for (int i = 0; i < s_ndev; i++) {
+        if (plg_mono_ms() < s_dev[i].next) continue;
+        state_ask(&s_dev[i]);
+        break;
+    }
+    if (s_dirty ? s_ndev || s_told : s_ndev && plg_mono_ms() >= s_reported + HEARTBEAT_MS) state_report(fd);
+}
+
 static void power_cmd(int fd, const plg_msg_t *m, char target) {
     char v = 0, why[128] = "";
     int r = send_op(s_host, s_port, 'P', 'W', target == '1' ? "1" : "0", why, sizeof(why));
@@ -310,6 +431,7 @@ static void power_cmd(int fd, const plg_msg_t *m, char target) {
         plg_reply(fd, m, 0, why);
         return;
     }
+    state_soon();
     /* The newest power command wins; an input still owed belonged to the older one */
     uint64_t now = plg_mono_ms();
     snprintf(s_phost, sizeof(s_phost), "%s", s_host);
@@ -407,18 +529,33 @@ int main(int argc, char **argv) {
     if (fd < 0) return 1;
 
     char buf[4096];
+    int reports = getenv("HARMONY_HUB_SOCKET") != NULL;
     while (plg_running) {
         uint64_t now = plg_mono_ms();
+        if (reports && s_inv.fd < 0 && now >= s_inv.next) {
+            s_nfound = 0;
+            inv_start(&s_inv);
+        }
         int wait = 1000;
         if (s_pending || s_input) {
             int rem = s_next > now ? (int)(s_next - now) : 0;
             if (rem < wait) wait = rem;
         }
-        int r = plg_recv(fd, buf, sizeof(buf), wait);
+        for (int i = 0; i < s_ndev; i++) {
+            int rem = s_dev[i].next > now ? (int)(s_dev[i].next - now) : 0;
+            if (rem < wait) wait = rem;
+        }
+        struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT}};
+        int pr = poll(p, 2, wait);
+        if (pr < 0 && errno != EINTR) break;
+        if (s_inv.fd >= 0 && inv_step(&s_inv, pr > 0 ? p[1].revents : 0, inv_device)) inv_done();
+        int r = pr > 0 && p[0].revents ? plg_recv(fd, buf, sizeof(buf), 0) : 0;
         if (r < 0) break;
         if (r > 0) handle(fd, buf);
         if ((s_pending || s_input) && plg_mono_ms() >= s_next) pending_step();
+        if (r == 0 && plg_running) state_step(fd); /* commands first */
     }
+    if (s_inv.fd >= 0) close(s_inv.fd);
 
     close(fd);
     unlink(path);

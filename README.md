@@ -3,8 +3,8 @@
 Steuert einen JVC-Beamer über das Netzwerk direkt vom Harmony Hub, ohne Infrarot und ohne Zusatzserver.
 Geschrieben für den **DLA-X7900**. Das JVC-Handbuch beschreibt dasselbe Protokoll für X5900 und X9900.
 
-> **Stand:** Version 1.0.0 läuft an einem X7900. Maskierung und Objektivspeicher (neu in 1.1.0) sind bisher nur
-> gegen einen simulierten Beamer getestet.
+> **Stand:** Version 1.0.0 läuft an einem X7900. Maskierung und Objektivspeicher (neu in 1.1.0)
+> sowie die Statusmeldung (neu in 1.2.0) sind bisher nur gegen einen simulierten Beamer getestet.
 
 ## Beamer vorbereiten
 
@@ -44,6 +44,16 @@ Danach ein Gerät vom Typ **JVC D-ILA Projector** anlegen und die IP-Adresse ein
 - Die Balkenbreiten von Custom 1 bis 3 stellst du im Beamermenü unter **Mask** ein, das Plugin schaltet nur um.
 - `LensMemory` ruft gespeicherten Zoom, Fokus und Shift ab. Die Maske gehört nicht dazu und wird extra geschaltet.
 
+## Status im Hub
+
+Stelle beim Gerät **Where its state comes from** auf **Its plugin reports it**. Der Hub zeigt dann, ob der
+Beamer an ist, auch wenn er mit der JVC-Fernbedienung geschaltet wurde.
+
+- Das Plugin fragt den Beamer alle 10 s, nach einem Power-Befehl 20 s lang alle 2 s.
+- Aufwärmen zählt als an, Abkühlen als aus. Bei einem Gerätefehler oder nach drei Abfragen ohne Antwort ist
+  der Status unbekannt.
+- Eine geänderte Einstellung wirkt nach höchstens einer Minute. Es werden bis zu 4 Beamer gemeldet.
+
 ## Entwickeln
 
 ```bash
@@ -54,5 +64,5 @@ GitHub Actions baut das Plugin für den Hub und prüft es gegen die Plugin-Regel
 Release `version` in `manifest.json` erhöhen und den Tag `v<version>` pushen.
 
 Protokoll: [JVC-Handbuch, External Control](https://manual3.jvckenwood.com/projector/mobile/dla/b5a-2360-05en/BONDSYvxqkwmjo.php).
-Lizenz: MIT. `common/plugin.h` stammt aus
+Lizenz: MIT. `common/plugin.h` und `common/hub_devices.h` stammen aus
 [harmony-ng-plugins](https://github.com/Harmony-NG/harmony-ng-plugins).

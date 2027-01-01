@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of jvc_projector: the plugin runs as on the Hub, against a fake projector (TCP) and a fake
 Hub (datagram socket). Run from the repository root: python3 test/test_jvc_projector.py"""
+import http.server
 import json
 import os
 import shutil
@@ -15,7 +16,18 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CC = os.environ.get("CC", "gcc")
 # Shorter timings for the tests; the code's defaults are the same code
-FAST = ["-DGREET_MS=300", "-DANSWER_MS=500", "-DPJACK_MS=1000", "-DPENDING_STEP_MS=200", "-DPENDING_MAX_MS=5000"]
+FAST = ["-DGREET_MS=300", "-DANSWER_MS=500", "-DPJACK_MS=1000", "-DPENDING_STEP_MS=200", "-DPENDING_MAX_MS=5000",
+        "-DSTATE_POLL_MS=300", "-DSTATE_GONE_MS=300", "-DSTATE_FAST_MS=100", "-DHEARTBEAT_MS=800"]
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+API_PORT = free_port()
+FAST.append("-DHUB_API_PORT=%d" % API_PORT)
 
 
 def read_n(sock, n):
@@ -146,7 +158,7 @@ class Plugin:
         self.hub.close()
 
 
-class JvcProjectorTests(unittest.TestCase):
+class PluginCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="jvc-test-")
@@ -179,6 +191,8 @@ class JvcProjectorTests(unittest.TestCase):
         self.plugin.send(command=name, host="127.0.0.1", port=self.proj.port, id=name, **extra)
         return self.plugin.reply()
 
+
+class JvcProjectorTests(PluginCase):
     def test_power_on_with_handshake(self):
         proj, plug = self.start(state="0")
         r = self.command("PowerOn")
@@ -335,6 +349,103 @@ class JvcProjectorTests(unittest.TestCase):
             self.assertEqual(c["keyCode"], "PLUGIN:jvc-projector:" + c["name"])
             if not c["name"].startswith("Power"):
                 self.assertTrue(self.command(c["name"])["ok"], c["name"])
+
+
+class FakeHubApi:
+    """GET /api/inventory of the Hub"""
+
+    def __init__(self, devices):
+        self.devices = devices
+        api = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({"devices": api.devices}, indent=1).encode()
+                self.send_response(200 if self.path == "/api/inventory" else 404)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        class Server(http.server.ThreadingHTTPServer):
+            allow_reuse_address = True
+
+        self.server = Server(("127.0.0.1", API_PORT), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class StateTests(PluginCase):
+    """The power state reported to the Hub"""
+
+    def start_with(self, source="plugin", **proj_args):
+        self.proj = FakeProjector(**proj_args)
+        self.api = FakeHubApi([
+            {"id": "7", "plugin": "other", "stateSource": "plugin", "config": {"host": "127.0.0.1"}},
+            {"id": "12", "plugin": "jvc-projector", "stateSource": source, "commands": [{"name": "PowerOn"}],
+             "config": {"host": "127.0.0.1", "port": self.proj.port}}])
+        self.addCleanup(self.api.close)
+        self.plugin = Plugin(self.binary, self.workdir)
+
+    def state(self, power, timeout=6):
+        """Waits for a report with this power; the entry of the projector"""
+        end = time.time() + timeout
+        while time.time() < end:
+            msg = self.plugin.reply(max(0.05, end - time.time()))
+            if msg and "states" in msg:
+                self.assertEqual(msg["reporter"], "jvc-projector")
+                self.assertEqual([s["device"] for s in msg["states"]], ["12"])
+                if msg["states"][0]["power"] == power:
+                    return msg["states"][0]
+        self.fail("no report with power " + power)
+
+    def test_reported_without_a_command(self):
+        self.start_with(state="1")
+        self.assertTrue(self.state("on")["available"])
+
+    def test_follows_the_projectors_own_remote(self):
+        self.start_with(state="0")
+        self.state("off")
+        self.proj.state = "1"
+        self.state("on")
+
+    def test_warming_up_is_on_and_cooling_is_off(self):
+        self.start_with(state="3")
+        self.state("on")
+        self.proj.cool_left = 1000
+        self.proj.state = "2"
+        self.state("off")
+
+    def test_follows_a_command(self):
+        self.start_with(state="0")
+        self.state("off")
+        self.plugin.send(command="PowerOn", host="127.0.0.1", port=self.proj.port, id="on")
+        self.state("on")
+
+    def test_error_is_unknown(self):
+        self.start_with(state="4")
+        self.assertTrue(self.state("unknown")["available"])
+
+    def test_unreachable_is_unknown(self):
+        self.start_with(state="1")
+        self.state("on")
+        self.proj.close()
+        proj, self.proj = self.proj, None
+        self.assertFalse(self.state("unknown")["available"])
+
+    def test_repeated_while_nothing_changes(self):
+        self.start_with(state="1")
+        self.state("on")
+        self.state("on")
+
+    def test_not_reported_without_the_setting(self):
+        self.start_with(source="commands", state="1")
+        self.assertIsNone(self.plugin.reply(2))
+        self.assertEqual(self.proj.frames, [])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 MIT License
 
 Copyright (c) 2027 Steffen Brinkmann
-Copyright (c) 2026 iranl (common/plugin.h, from Harmony-NG/harmony-ng-plugins)
+Copyright (c) 2026 iranl (common/plugin.h and common/hub_devices.h, from Harmony-NG/harmony-ng-plugins)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
