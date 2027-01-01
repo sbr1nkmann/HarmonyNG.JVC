@@ -55,6 +55,28 @@ static const Remote kRemote[] = {
     {"ColorTemp", "7376"},    {"ThreeDFormat", "73D6"}, {"PicAdj", "7372"},
 };
 
+/* Mask and lens memory, sent as code and value: ISMA 0 Custom 1, 1 Custom 2, 2 Off, 3 Custom 3.
+ * INML 0 to 9 loads lens memory 1 to 10. Not in the X7900 guide: the mask values are from JVC's
+ * external control specification of 2015 (X7000 generation), INML's from pyjvcprojector. */
+typedef struct {
+    const char *name;
+    const char *text;
+} Setting;
+
+static const Setting kSetting[] = {
+    {"MaskOff", "ISMA2"},        {"MaskCustom1", "ISMA0"},    {"MaskCustom2", "ISMA1"},    {"MaskCustom3", "ISMA3"},
+    {"LensMemory1", "INML0"},    {"LensMemory2", "INML1"},    {"LensMemory3", "INML2"},    {"LensMemory4", "INML3"},
+    {"LensMemory5", "INML4"},    {"LensMemory6", "INML5"},    {"LensMemory7", "INML6"},    {"LensMemory8", "INML7"},
+    {"LensMemory9", "INML8"},    {"LensMemory10", "INML9"},
+};
+
+static const char *setting_text(const char *name) {
+    for (size_t i = 0; i < sizeof(kSetting) / sizeof(kSetting[0]); i++) {
+        if (plg_streq(name, kSetting[i].name)) return kSetting[i].text;
+    }
+    return NULL;
+}
+
 static char s_host[64];
 static int s_port = DEFAULT_PORT;
 
@@ -72,14 +94,13 @@ static const char *s_input; /* "6" HDMI 1, "7" HDMI 2, NULL none */
 static uint64_t s_input_end;
 static uint64_t s_on_until; /* a power-on for s_phost was sent less than INPUT_MAX_MS ago */
 
-static size_t frame_op(unsigned char *out, char c0, char c1, const char *data) {
+/* Operation frame for a code and its data as text, e.g. "IP6" or "ISMA0" */
+static size_t frame_text(unsigned char *out, const char *text) {
     size_t n = 0;
     out[n++] = 0x21;
     out[n++] = 0x89;
     out[n++] = 0x01;
-    out[n++] = (unsigned char)c0;
-    out[n++] = (unsigned char)c1;
-    for (; *data; data++) out[n++] = (unsigned char)*data;
+    for (; *text && n < 30; text++) out[n++] = (unsigned char)*text;
     out[n++] = 0x0A;
     return n;
 }
@@ -207,12 +228,18 @@ static int is_ack(const unsigned char *r, size_t n) {
 
 /* Sends one operation. 1 when the projector acknowledged it, 0 when it gave no ACK, -1 when it
  * could not be reached (why). */
-static int send_op(const char *host, int port, char c0, char c1, const char *data, char *why, size_t why_sz) {
+static int send_text(const char *host, int port, const char *text, char *why, size_t why_sz) {
     unsigned char f[32], r[RX_MAX];
-    size_t flen = frame_op(f, c0, c1, data), rl = 0;
+    size_t flen = frame_text(f, text), rl = 0;
     int s = session(host, port, f, flen, r, sizeof(r), &rl, why, why_sz);
     if (s < 0) return -1;
     return s == 1 && is_ack(r, rl) ? 1 : 0;
+}
+
+static int send_op(const char *host, int port, char c0, char c1, const char *data, char *why, size_t why_sz) {
+    char text[16];
+    snprintf(text, sizeof(text), "%c%c%s", c0, c1, data);
+    return send_text(host, port, text, why, why_sz);
 }
 
 /* Power state of the projector: '0' standby, '1' on, '2' cool-down, '3' warming up, '4' error */
@@ -348,6 +375,12 @@ static void handle(int fd, const char *buf) {
         }
     } else if (plg_streq(cmd, "HDMI1") || plg_streq(cmd, "HDMI2")) {
         input_cmd(fd, &m, plg_streq(cmd, "HDMI1") ? "6" : "7");
+    } else if (setting_text(cmd)) {
+        /* Unlike remote keys, a refused setting is reported: the Hub shows it as failed */
+        int r = send_text(s_host, s_port, setting_text(cmd), why, sizeof(why));
+        if (r < 0) plg_reply(fd, &m, 0, why);
+        else if (r == 1) plg_reply(fd, &m, 1, NULL);
+        else plg_reply(fd, &m, 0, "projector did not accept the setting (is it on?)");
     } else {
         const char *code = NULL;
         for (size_t i = 0; i < sizeof(kRemote) / sizeof(kRemote[0]); i++) {

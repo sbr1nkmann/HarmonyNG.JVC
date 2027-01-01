@@ -99,7 +99,7 @@ class FakeProjector:
                         self.state, ok = "2" if self.cool_left else "0", True
             elif cmd == b"IP" and self.refuse_input > 0:
                 self.refuse_input -= 1
-            elif cmd in (b"IP", b"RC"):
+            elif cmd in (b"IP", b"RC", b"IS", b"IN"):  # IS: ISMA (mask), IN: INML (lens memory)
                 ok = self.state == "1"
             if ok:
                 sock.sendall(bytes([0x06, 0x89, 0x01]) + cmd + b"\x0a")
@@ -215,6 +215,25 @@ class JvcProjectorTests(unittest.TestCase):
         proj, plug = self.start(state="1")
         self.command("PictureMode")
         self.assertEqual(proj.ops(b"RC"), [(0x21, b"73F4")])
+
+    def test_mask_commands_send_isma(self):
+        # JVC external control spec, table "MASK CMD DATA": 0 Custom 1, 1 Custom 2, 2 Off, 3 Custom 3
+        proj, plug = self.start(state="1")
+        for name in ("MaskOff", "MaskCustom1", "MaskCustom2", "MaskCustom3"):
+            self.assertEqual(self.command(name), {"id": name, "ok": True})
+        self.assertEqual([d for _, d in proj.ops(b"IS")], [b"MA2", b"MA0", b"MA1", b"MA3"])
+
+    def test_lens_memory_sends_inml(self):
+        proj, plug = self.start(state="1")
+        for n in (1, 2, 10):
+            self.assertTrue(self.command("LensMemory%d" % n)["ok"])
+        self.assertEqual([d for _, d in proj.ops(b"IN")], [b"ML0", b"ML1", b"ML9"])
+
+    def test_refused_setting_is_reported(self):
+        proj, plug = self.start(state="0")
+        r = self.command("MaskCustom1")
+        self.assertFalse(r["ok"])
+        self.assertIn("did not accept", r["reason"])
 
     def test_unknown_command_is_refused(self):
         proj, plug = self.start(state="1")

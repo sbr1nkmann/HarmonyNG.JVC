@@ -1,11 +1,11 @@
 {
   "id": "jvc-projector",
   "name": "JVC D-ILA Projector (LAN)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "platform": "v4-time64",
   "min_harmony_version": "4.0.1",
   "author": "Steffen Brinkmann",
-  "description": "LAN control of JVC D-ILA projectors (DLA-X7900, X5900, X9900 and the same generation): power, HDMI inputs, remote buttons and picture modes over TCP port 20554.",
+  "description": "LAN control of JVC D-ILA projectors (DLA-X7900, X5900, X9900 and the same generation): power, HDMI inputs, remote buttons, picture modes, screen mask and lens memory over TCP port 20554.",
   "homepage": "https://github.com/sbr1nkmann/HarmonyNG.JVC",
   "entrypoint": "bin/jvc_projector",
   "files": [
@@ -62,7 +62,21 @@
       {"name": "Gamma", "keyCode": "PLUGIN:jvc-projector:Gamma"},
       {"name": "ColorTemp", "keyCode": "PLUGIN:jvc-projector:ColorTemp"},
       {"name": "ThreeDFormat", "keyCode": "PLUGIN:jvc-projector:ThreeDFormat"},
-      {"name": "PicAdj", "keyCode": "PLUGIN:jvc-projector:PicAdj"}
+      {"name": "PicAdj", "keyCode": "PLUGIN:jvc-projector:PicAdj"},
+      {"name": "MaskOff", "keyCode": "PLUGIN:jvc-projector:MaskOff"},
+      {"name": "MaskCustom1", "keyCode": "PLUGIN:jvc-projector:MaskCustom1"},
+      {"name": "MaskCustom2", "keyCode": "PLUGIN:jvc-projector:MaskCustom2"},
+      {"name": "MaskCustom3", "keyCode": "PLUGIN:jvc-projector:MaskCustom3"},
+      {"name": "LensMemory1", "keyCode": "PLUGIN:jvc-projector:LensMemory1"},
+      {"name": "LensMemory2", "keyCode": "PLUGIN:jvc-projector:LensMemory2"},
+      {"name": "LensMemory3", "keyCode": "PLUGIN:jvc-projector:LensMemory3"},
+      {"name": "LensMemory4", "keyCode": "PLUGIN:jvc-projector:LensMemory4"},
+      {"name": "LensMemory5", "keyCode": "PLUGIN:jvc-projector:LensMemory5"},
+      {"name": "LensMemory6", "keyCode": "PLUGIN:jvc-projector:LensMemory6"},
+      {"name": "LensMemory7", "keyCode": "PLUGIN:jvc-projector:LensMemory7"},
+      {"name": "LensMemory8", "keyCode": "PLUGIN:jvc-projector:LensMemory8"},
+      {"name": "LensMemory9", "keyCode": "PLUGIN:jvc-projector:LensMemory9"},
+      {"name": "LensMemory10", "keyCode": "PLUGIN:jvc-projector:LensMemory10"}
     ]
   }
 }

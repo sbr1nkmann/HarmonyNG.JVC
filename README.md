@@ -3,7 +3,8 @@
 Steuert einen JVC-Beamer über das Netzwerk direkt vom Harmony Hub, ohne Infrarot und ohne Zusatzserver.
 Geschrieben für den **DLA-X7900**. Das JVC-Handbuch beschreibt dasselbe Protokoll für X5900 und X9900.
 
-> **Stand:** nur gegen einen simulierten Beamer getestet, noch nicht an einem echten Gerät.
+> **Stand:** Version 1.0.0 läuft an einem X7900. Maskierung und Objektivspeicher (neu in 1.1.0) sind bisher nur
+> gegen einen simulierten Beamer getestet.
 
 ## Beamer vorbereiten
 
@@ -33,11 +34,15 @@ Danach ein Gerät vom Typ **JVC D-ILA Projector** anlegen und die IP-Adresse ein
 | Navigation | `Menu` `Up` `Down` `Left` `Right` `OK` `Back` `Info` `Hide` `AdvancedMenu` |
 | Bild | `PictureMode` `Cinema` `Natural` `ColorProfile` `ColorTemp` `Gamma` `GammaSettings` `MPC` `CMD` `PicAdj` |
 | Objektiv, 3D | `Mode1` `Mode2` `Mode3` `LensControl` `LensAperture` `Anamorphic` `ThreeDFormat` |
+| Maskierung | `MaskOff` `MaskCustom1` `MaskCustom2` `MaskCustom3` |
+| Objektivspeicher | `LensMemory1` bis `LensMemory10` |
 
 - Der Beamer nimmt etwa 60 s nach dem Einschalten kein Ausschalten an und während des Abkühlens
   (etwa 100 s) kein Einschalten. Das Plugin wiederholt den letzten Power-Befehl bis zu 2 Minuten lang.
 - `HDMI1` und `HDMI2` werden nach einem `PowerOn` wiederholt, bis der Beamer bereit ist.
 - Eine gehaltene Taste zählt als ein Druck.
+- Die Balkenbreiten von Custom 1 bis 3 stellst du im Beamermenü unter **Mask** ein, das Plugin schaltet nur um.
+- `LensMemory` ruft gespeicherten Zoom, Fokus und Shift ab. Die Maske gehört nicht dazu und wird extra geschaltet.
 
 ## Entwickeln
 
