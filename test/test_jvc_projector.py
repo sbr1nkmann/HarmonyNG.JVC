@@ -17,7 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CC = os.environ.get("CC", "gcc")
 # Shorter timings for the tests; the code's defaults are the same code
 FAST = ["-DGREET_MS=300", "-DANSWER_MS=500", "-DPJACK_MS=1000", "-DPENDING_STEP_MS=200", "-DPENDING_MAX_MS=5000",
-        "-DSTATE_POLL_MS=300", "-DSTATE_GONE_MS=300", "-DSTATE_FAST_MS=100", "-DHEARTBEAT_MS=800"]
+        "-DSTATE_POLL_MS=300", "-DSTATE_GONE_MS=300", "-DSTATE_FAST_MS=100", "-DHEARTBEAT_MS=800",
+        "-DREPORT_GAP_MS=400"]
 
 
 def free_port():
@@ -50,6 +51,7 @@ class FakeProjector:
         self.cool_left = cool_left
         self.refuse_off = refuse_off  # power-offs refused after power-on
         self.refuse_input = refuse_input  # inputs refused while warming up
+        self.response_delay = 0.02
         self.frames = []
         self.lock = threading.Lock()
         self.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), self._handler())
@@ -98,6 +100,9 @@ class FakeProjector:
                         self.cool_left -= 1
                     else:
                         self.state = "0"
+                # as in the JVC manual: first the ACK, then the response
+                sock.sendall(bytes([0x06, 0x89, 0x01]) + cmd + b"\x0a")
+                time.sleep(self.response_delay)
                 sock.sendall(bytes([0x40, 0x89, 0x01]) + cmd + self.state.encode() + b"\x0a")
                 return
             ok = False
@@ -441,6 +446,17 @@ class StateTests(PluginCase):
         self.start_with(state="1")
         self.state("on")
         self.state("on")
+
+    def test_reports_keep_the_hubs_distance(self):
+        """The Hub drops a report that follows another too soon, and an empty one says nothing"""
+        self.start_with(state="0")
+        times = []
+        for i in range(6):
+            msg = self.plugin.reply(3)
+            times.append(time.time())
+            self.assertTrue(msg["states"])
+            self.proj.state = "1" if i % 2 else "0"
+        self.assertGreater(min(b - a for a, b in zip(times, times[1:])), 0.35)
 
     def test_not_reported_without_the_setting(self):
         self.start_with(source="commands", state="1")

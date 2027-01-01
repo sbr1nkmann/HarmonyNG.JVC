@@ -51,6 +51,9 @@
 #ifndef STATE_FAST_MS
 #define STATE_FAST_MS 2000
 #endif
+#ifndef REPORT_GAP_MS
+#define REPORT_GAP_MS 2000 /* the Hub drops a report that follows another too soon */
+#endif
 #define STATE_FAST_FOR_MS 20000 /* after a power command */
 #define STATE_FAILS 3           /* so many unanswered requests in a row: unknown */
 #ifndef HEARTBEAT_MS
@@ -159,10 +162,10 @@ static int wait_text(int fd, char *buf, size_t cap, int ms, const char *const *n
     }
 }
 
-/* Offset of the first ACK (06) or response (40) of this unit that ends with 0x0A, or -1 */
-static int find_reply(const unsigned char *b, size_t n) {
+/* Offset of the first frame of this type (06 ACK, 40 response) and unit that ends with 0x0A, or -1 */
+static int find_reply(const unsigned char *b, size_t n, unsigned char type) {
     for (size_t i = 0; i + 3 < n; i++) {
-        if ((b[i] == 0x06 || b[i] == 0x40) && b[i + 1] == 0x89 && b[i + 2] == 0x01) {
+        if (b[i] == type && b[i + 1] == 0x89 && b[i + 2] == 0x01) {
             for (size_t j = i + 3; j < n; j++) {
                 if (b[j] == 0x0A) return (int)i;
             }
@@ -172,11 +175,11 @@ static int find_reply(const unsigned char *b, size_t n) {
 }
 
 /* Reads until a reply is in buf. Its offset, -1 on timeout. *len gets the bytes read. */
-static int wait_reply(int fd, unsigned char *buf, size_t cap, int ms, size_t *len) {
+static int wait_reply(int fd, unsigned char *buf, size_t cap, int ms, size_t *len, unsigned char type) {
     uint64_t end = plg_mono_ms() + (uint64_t)ms;
     size_t got = 0;
     for (;;) {
-        int off = find_reply(buf, got);
+        int off = find_reply(buf, got, type);
         if (off >= 0) {
             *len = got;
             return off;
@@ -232,7 +235,8 @@ static int session(const char *host, int port, const unsigned char *frame, size_
         return -1;
     }
     size_t len = 0;
-    int off = wait_reply(fd, resp, rcap, ANSWER_MS, &len);
+    /* An operation (21) is answered by an ACK, a reference (3F) by an ACK and then the response */
+    int off = wait_reply(fd, resp, rcap, ANSWER_MS, &len, frame[0] == 0x3F ? 0x40 : 0x06);
     close(fd);
     if (off < 0) return 0;
     memmove(resp, resp + off, len - (size_t)off);
@@ -421,7 +425,10 @@ static void state_step(int fd) {
         state_ask(&s_dev[i]);
         break;
     }
-    if (s_dirty ? s_ndev || s_told : s_ndev && plg_mono_ms() >= s_reported + HEARTBEAT_MS) state_report(fd);
+    int known = 0;
+    for (int i = 0; i < s_ndev; i++) known += s_dev[i].known;
+    if (!known && (s_ndev || !s_told)) return; /* nothing to tell yet; an empty report only once all are gone */
+    if (!s_reported || plg_mono_ms() >= s_reported + (s_dirty ? REPORT_GAP_MS : HEARTBEAT_MS)) state_report(fd);
 }
 
 static void power_cmd(int fd, const plg_msg_t *m, char target) {
