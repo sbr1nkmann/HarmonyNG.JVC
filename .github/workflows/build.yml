@@ -1,0 +1,81 @@
+name: Build
+
+# Every push: tests and the Hub build. A tag v<version> also publishes the release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain and the plugin rules of Harmony-NG/harmony-ng-plugins at this commit
+  TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz
+  TOOLCHAIN_SHA256: bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290
+  RULES_COMMIT: 95649a1f70ddec55c32cf5e6fb2d5cca88bfaefd
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests against a fake projector
+        run: python3 test/test_jvc_projector.py
+      - name: Rules of the Hub
+        run: |
+          git init -q "$RUNNER_TEMP/rules"
+          git -C "$RUNNER_TEMP/rules" fetch -q --depth 1 https://github.com/Harmony-NG/harmony-ng-plugins.git "$RULES_COMMIT"
+          git -C "$RUNNER_TEMP/rules" checkout -q FETCH_HEAD
+          python3 test/test_hub_rules.py "$RUNNER_TEMP/rules"
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain of the Hub
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/tc.tar.xz" "$TOOLCHAIN_URL"
+          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/tc"
+          tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$RUNNER_TEMP/tc" --strip-components=1
+          echo "$RUNNER_TEMP/tc/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          mkdir -p bin
+          mips-buildroot-linux-uclibc-gcc -Wall -Werror -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            -no-pie -Wl,-z,max-page-size=4096 -Icommon jvc_projector.c -o bin/jvc_projector
+          file bin/jvc_projector
+          mips-buildroot-linux-uclibc-readelf -d bin/jvc_projector | grep NEEDED
+          # Only the C library may be needed
+          ! mips-buildroot-linux-uclibc-readelf -d bin/jvc_projector | grep NEEDED | grep -vE 'libc\.so|ld-uClibc'
+      - name: Package
+        run: python3 scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(jq -r .version manifest.json)" ] || { echo "The tag is not the version in manifest.json" >&2; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

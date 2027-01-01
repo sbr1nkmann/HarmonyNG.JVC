@@ -1,0 +1,68 @@
+{
+  "id": "jvc-projector",
+  "name": "JVC D-ILA Projector (LAN)",
+  "version": "1.0.0",
+  "platform": "v4-time64",
+  "min_harmony_version": "4.0.1",
+  "author": "Steffen Brinkmann",
+  "description": "LAN control of JVC D-ILA projectors (DLA-X7900, X5900, X9900 and the same generation): power, HDMI inputs, remote buttons and picture modes over TCP port 20554.",
+  "homepage": "https://github.com/sbr1nkmann/HarmonyNG.JVC",
+  "entrypoint": "bin/jvc_projector",
+  "files": [
+    "manifest.json",
+    "bin/jvc_projector"
+  ],
+  "device_definition": {
+    "device_type": "projector",
+    "display_name": "JVC D-ILA Projector",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Projector IP Address",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.60"
+      },
+      {
+        "key": "port",
+        "label": "TCP Control Port",
+        "type": "number",
+        "default": 20554
+      }
+    ],
+    "default_commands": [
+      {"name": "PowerOn", "keyCode": "PLUGIN:jvc-projector:PowerOn"},
+      {"name": "PowerOff", "keyCode": "PLUGIN:jvc-projector:PowerOff"},
+      {"name": "PowerToggle", "keyCode": "PLUGIN:jvc-projector:PowerToggle"},
+      {"name": "HDMI1", "keyCode": "PLUGIN:jvc-projector:HDMI1"},
+      {"name": "HDMI2", "keyCode": "PLUGIN:jvc-projector:HDMI2"},
+      {"name": "Menu", "keyCode": "PLUGIN:jvc-projector:Menu"},
+      {"name": "Back", "keyCode": "PLUGIN:jvc-projector:Back"},
+      {"name": "OK", "keyCode": "PLUGIN:jvc-projector:OK"},
+      {"name": "Up", "keyCode": "PLUGIN:jvc-projector:Up"},
+      {"name": "Down", "keyCode": "PLUGIN:jvc-projector:Down"},
+      {"name": "Left", "keyCode": "PLUGIN:jvc-projector:Left"},
+      {"name": "Right", "keyCode": "PLUGIN:jvc-projector:Right"},
+      {"name": "Hide", "keyCode": "PLUGIN:jvc-projector:Hide"},
+      {"name": "Info", "keyCode": "PLUGIN:jvc-projector:Info"},
+      {"name": "AdvancedMenu", "keyCode": "PLUGIN:jvc-projector:AdvancedMenu"},
+      {"name": "LensControl", "keyCode": "PLUGIN:jvc-projector:LensControl"},
+      {"name": "LensAperture", "keyCode": "PLUGIN:jvc-projector:LensAperture"},
+      {"name": "Anamorphic", "keyCode": "PLUGIN:jvc-projector:Anamorphic"},
+      {"name": "Mode1", "keyCode": "PLUGIN:jvc-projector:Mode1"},
+      {"name": "Mode2", "keyCode": "PLUGIN:jvc-projector:Mode2"},
+      {"name": "Mode3", "keyCode": "PLUGIN:jvc-projector:Mode3"},
+      {"name": "Natural", "keyCode": "PLUGIN:jvc-projector:Natural"},
+      {"name": "Cinema", "keyCode": "PLUGIN:jvc-projector:Cinema"},
+      {"name": "PictureMode", "keyCode": "PLUGIN:jvc-projector:PictureMode"},
+      {"name": "ColorProfile", "keyCode": "PLUGIN:jvc-projector:ColorProfile"},
+      {"name": "GammaSettings", "keyCode": "PLUGIN:jvc-projector:GammaSettings"},
+      {"name": "MPC", "keyCode": "PLUGIN:jvc-projector:MPC"},
+      {"name": "CMD", "keyCode": "PLUGIN:jvc-projector:CMD"},
+      {"name": "Gamma", "keyCode": "PLUGIN:jvc-projector:Gamma"},
+      {"name": "ColorTemp", "keyCode": "PLUGIN:jvc-projector:ColorTemp"},
+      {"name": "ThreeDFormat", "keyCode": "PLUGIN:jvc-projector:ThreeDFormat"},
+      {"name": "PicAdj", "keyCode": "PLUGIN:jvc-projector:PicAdj"}
+    ]
+  }
+}
